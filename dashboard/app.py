@@ -16,9 +16,34 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from psycopg.rows import dict_row
 
-DSN = os.environ["DATABASE_URL"]
+def _dsn():
+    import urllib.parse
+    url = os.environ["DATABASE_URL"]
+    pw_file = os.environ.get("DATABASE_PASSWORD_FILE")
+    if pw_file and os.path.exists(pw_file):
+        pw = open(pw_file).read().strip()
+        p = urllib.parse.urlsplit(url)
+        if p.password is None and p.username:
+            netloc = f"{p.username}:{urllib.parse.quote(pw, safe='')}@{p.hostname}" + (f":{p.port}" if p.port else "")
+            url = urllib.parse.urlunsplit((p.scheme, netloc, p.path, p.query, p.fragment))
+    return url
+
+
+def _dashboard_password():
+    pw = os.environ.get("DASHBOARD_PASSWORD", "")
+    if pw:
+        return pw
+    path = os.environ.get("DASHBOARD_PASSWORD_FILE", "")
+    if path and os.path.exists(path):
+        pw = open(path).read().strip()
+        print(f"[CAVB] Usuario del dashboard: {os.environ.get('DASHBOARD_USER', 'admin')} / "
+              f"contrasena generada: {pw}  (puedes fijar otra con DASHBOARD_PASSWORD)", flush=True)
+    return pw
+
+
+DSN = _dsn()
 USER = os.environ.get("DASHBOARD_USER", "admin")
-PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
+PASSWORD = _dashboard_password()
 CLIENT_ID = os.environ.get("CTRADER_CLIENT_ID", "")
 CLIENT_SECRET = os.environ.get("CTRADER_CLIENT_SECRET", "")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")

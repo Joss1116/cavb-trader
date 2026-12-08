@@ -22,7 +22,7 @@ from . import engine, logger, mql
 from .alerts import Telegram
 from .config import C, PRESET_DIR
 from .ctrader import CTraderTerminal
-from .store import Store
+from .store import Store, database_url
 
 log = logging.getLogger("cavb.main")
 
@@ -116,7 +116,7 @@ class Bot:
         self.version = model_version()
         self.tg = Telegram(os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID"),
                            prefix=f"CAVB {self.env.upper()}")
-        self.store = Store(os.environ["DATABASE_URL"], self.version, C.preset_name, self.env)
+        self.store = Store(database_url(), self.version, C.preset_name, self.env)
         logger.set_sink(Sink(self.store, self))
 
         tokens, acc = self.store.load_tokens()

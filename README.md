@@ -48,8 +48,9 @@ puntual con una variable `CAVB_<NombreDelInput>` (por ejemplo `CAVB_Risk_Percent
 1. Cuenta demo cTrader con un broker que ofrezca cTrader.
 2. App en https://openapi.ctrader.com/apps (Client ID / Secret). Spotware debe aprobarla.
    Agrega como Redirect URI: `<PUBLIC_URL>/ctrader/callback` (el dominio del dashboard en Dokploy).
-3. En Dokploy, variables de `.env.example` (mínimo: `POSTGRES_PASSWORD`, `DASHBOARD_PASSWORD`,
-   `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `PUBLIC_URL`).
+3. En Dokploy, variables de `.env.example` (mínimo: `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `PUBLIC_URL`).
+   La clave de Postgres se genera sola; la del dashboard también si dejas `DASHBOARD_PASSWORD` vacío
+   (aparece en los logs del servicio dashboard).
 4. Deploy. Abre el dashboard → **Conectar cTrader** → autoriza la cuenta demo. El bot arranca solo.
 
 ## Hora del servidor

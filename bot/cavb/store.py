@@ -1,5 +1,6 @@
 """Persistencia en Postgres. Un hilo escritor serializa todas las escrituras."""
 import json
+import os
 import re
 import logging
 import queue
@@ -204,3 +205,17 @@ def _int(x):
         return int(float(x))
     except (TypeError, ValueError):
         return None
+
+
+def database_url():
+    """DATABASE_URL + clave leida de DATABASE_PASSWORD_FILE (generada por el stack)."""
+    import urllib.parse
+    url = os.environ["DATABASE_URL"]
+    pw_file = os.environ.get("DATABASE_PASSWORD_FILE")
+    if pw_file and os.path.exists(pw_file):
+        pw = open(pw_file).read().strip()
+        p = urllib.parse.urlsplit(url)
+        if p.password is None and p.username:
+            netloc = f"{p.username}:{urllib.parse.quote(pw, safe='')}@{p.hostname}" + (f":{p.port}" if p.port else "")
+            url = urllib.parse.urlunsplit((p.scheme, netloc, p.path, p.query, p.fragment))
+    return url

@@ -2,6 +2,9 @@
 
 Protegido con usuario y contrasena (DASHBOARD_USER / DASHBOARD_PASSWORD).
 """
+import hashlib
+import hmac
+import html
 import json
 import os
 import secrets
@@ -12,8 +15,7 @@ from datetime import datetime, timezone
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from psycopg.rows import dict_row
 
 def _dsn():
@@ -54,17 +56,94 @@ BACKTEST_REF = {"preset": "L175_LSR_SHORT14_RISK050", "win_rate": 65.95, "profit
                 "trades_per_month": 1160 / 105, "max_dd_pct": 6.94, "avg_month_pct": 0.94}
 
 app = FastAPI(title="CAVB Monitor", docs_url=None, redoc_url=None, openapi_url=None)
-security = HTTPBasic()
+SESSION_KEY = hmac.new(b"cavb-session", (PASSWORD or secrets.token_hex(16)).encode(), hashlib.sha256).digest()
+SESSION_DAYS = 14
 
 
-def auth(creds: HTTPBasicCredentials = Depends(security)):
+def _sign(payload: str) -> str:
+    return hmac.new(SESSION_KEY, payload.encode(), hashlib.sha256).hexdigest()
+
+
+def _make_session(user: str) -> str:
+    exp = str(int(time.time()) + SESSION_DAYS * 86400)
+    payload = f"{user}|{exp}"
+    return f"{payload}|{_sign(payload)}"
+
+
+def _check_session(token: str):
+    try:
+        user, exp, sig = token.split("|")
+    except (ValueError, AttributeError):
+        return None
+    if not hmac.compare_digest(sig, _sign(f"{user}|{exp}")) or int(exp) < time.time():
+        return None
+    return user
+
+
+def auth(request: Request):
     if not PASSWORD:
         raise HTTPException(503, "Configura DASHBOARD_PASSWORD")
-    ok = secrets.compare_digest(creds.username.encode(), USER.encode()) and \
-        secrets.compare_digest(creds.password.encode(), PASSWORD.encode())
+    user = _check_session(request.cookies.get("cavb_session", ""))
+    if not user:
+        if request.url.path.startswith("/api/"):
+            raise HTTPException(401, "Sesion expirada")
+        raise HTTPException(307, headers={"Location": "/login?next=" + urllib.parse.quote(str(request.url.path))})
+    return user
+
+
+LOGIN_HTML = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAVB · Entrar</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e1115;color:#e7eaee;font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+form{background:#161a20;border:1px solid #232932;border-radius:14px;padding:28px;width:300px;display:grid;gap:12px}
+h1{font-size:18px;margin:0 0 6px}label{font-size:12px;color:#8b95a3}
+input{background:#0e1115;border:1px solid #2a313b;border-radius:8px;color:#e7eaee;padding:10px;font:inherit}
+button{background:#2b6cb0;border:0;border-radius:8px;color:#fff;padding:10px;font:inherit;font-weight:600;cursor:pointer}
+.err{color:#ff6b6b;font-size:13px}</style></head><body>
+<form method="post" action="/login"><h1>CAVB · Monitor</h1>{err}
+<input type="hidden" name="next" value="{next}">
+<label>Usuario</label><input name="username" autocomplete="username" required autofocus>
+<label>Contraseña</label><input name="password" type="password" autocomplete="current-password" required>
+<button type="submit">Entrar</button></form></body></html>"""
+
+
+@app.exception_handler(HTTPException)
+async def http_errors(request: Request, exc: HTTPException):
+    if exc.status_code == 307 and exc.headers and "Location" in exc.headers:
+        return RedirectResponse(exc.headers["Location"], status_code=303)
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+
+def _safe_next(nxt: str) -> str:
+    return nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(next: str = "/", err: int = 0):
+    msg = '<div class="err">Usuario o contraseña incorrectos.</div>' if err else ""
+    return HTMLResponse(LOGIN_HTML.replace("{err}", msg).replace("{next}", html.escape(_safe_next(next))))
+
+
+@app.post("/login")
+async def login_submit(request: Request):
+    form = urllib.parse.parse_qs((await request.body()).decode())
+    user = (form.get("username") or [""])[0]
+    pw = (form.get("password") or [""])[0]
+    nxt = _safe_next((form.get("next") or ["/"])[0])
+    ok = bool(PASSWORD) and secrets.compare_digest(user.encode(), USER.encode()) and \
+        secrets.compare_digest(pw.encode(), PASSWORD.encode())
     if not ok:
-        raise HTTPException(401, "Credenciales invalidas", headers={"WWW-Authenticate": "Basic"})
-    return creds.username
+        time.sleep(1)
+        return RedirectResponse("/login?err=1&next=" + urllib.parse.quote(nxt), status_code=303)
+    resp = RedirectResponse(nxt, status_code=303)
+    resp.set_cookie("cavb_session", _make_session(user), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    return resp
+
+
+@app.get("/logout")
+def logout():
+    resp = RedirectResponse("/login", status_code=303)
+    resp.delete_cookie("cavb_session")
+    return resp
 
 
 def q(sql, params=(), one=False):

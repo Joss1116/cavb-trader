@@ -57,8 +57,9 @@ services:
       CTRADER_CLIENT_ID: ${CTRADER_CLIENT_ID:-}
       CTRADER_CLIENT_SECRET: ${CTRADER_CLIENT_SECRET:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
-    ports:
-      - "${DASHBOARD_PORT:-8088}:8000"
+    expose:
+      - "8000"
+    # Se publica con un dominio de Dokploy (pestana Domains -> servicio dashboard, puerto 8000).
 
 volumes:
   cavb-db:

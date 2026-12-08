@@ -41,14 +41,13 @@ puntual con una variable `CAVB_<NombreDelInput>` (por ejemplo `CAVB_Risk_Percent
 - Límites del modelo activos: pérdida diaria, drawdown máximo de equity, riesgo de cartera, 1 posición.
 - Dashboard: botón **Pausar** (no abre ni mueve stops) y **Cerrar todo** (cierra a mercado).
 - Las credenciales van en variables de entorno de Dokploy; nunca en el repo.
-- El dashboard usa usuario/contraseña. Sobre `http://IP:puerto` el tráfico no va cifrado:
-  recomendable ponerlo detrás de Tailscale o de un dominio con HTTPS.
+- El dashboard usa usuario/contraseña y se publica por el dominio de Dokploy con HTTPS (Let's Encrypt).
 
 ## Puesta en marcha
 
 1. Cuenta demo cTrader con un broker que ofrezca cTrader.
 2. App en https://openapi.ctrader.com/apps (Client ID / Secret). Spotware debe aprobarla.
-   Agrega como Redirect URI: `http://IP_DEL_SERVIDOR:8088/ctrader/callback` (o tu `PUBLIC_URL`).
+   Agrega como Redirect URI: `<PUBLIC_URL>/ctrader/callback` (el dominio del dashboard en Dokploy).
 3. En Dokploy, variables de `.env.example` (mínimo: `POSTGRES_PASSWORD`, `DASHBOARD_PASSWORD`,
    `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `PUBLIC_URL`).
 4. Deploy. Abre el dashboard → **Conectar cTrader** → autoriza la cuenta demo. El bot arranca solo.

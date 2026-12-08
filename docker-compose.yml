@@ -1,0 +1,65 @@
+# Proyecto CAVB para Dokploy: bot 24/7 + Postgres + dashboard.
+# Las variables se definen en la pestana "Environment" del servicio compose en Dokploy.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cavb
+      POSTGRES_USER: cavb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
+    volumes:
+      - cavb-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cavb -d cavb"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  bot:
+    build: ./bot
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://cavb:${POSTGRES_PASSWORD}@db:5432/cavb
+      CAVB_PRESET: ${CAVB_PRESET:-CAVB_L175_DEMO_ACTIVE}
+      SYMBOL: ${SYMBOL:-EURUSD}
+      CTRADER_ENV: ${CTRADER_ENV:-demo}
+      CTRADER_CLIENT_ID: ${CTRADER_CLIENT_ID:-}
+      CTRADER_CLIENT_SECRET: ${CTRADER_CLIENT_SECRET:-}
+      CTRADER_ACCOUNT_ID: ${CTRADER_ACCOUNT_ID:-}
+      CTRADER_ACCESS_TOKEN: ${CTRADER_ACCESS_TOKEN:-}
+      CTRADER_REFRESH_TOKEN: ${CTRADER_REFRESH_TOKEN:-}
+      SERVER_TIME_MODE: ${SERVER_TIME_MODE:-ny_close}
+      TRADING_ENABLED: ${TRADING_ENABLED:-true}
+      ALLOW_LIVE: ${ALLOW_LIVE:-no}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - cavb-state:/data
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  dashboard:
+    build: ./dashboard
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://cavb:${POSTGRES_PASSWORD}@db:5432/cavb
+      DASHBOARD_USER: ${DASHBOARD_USER:-admin}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?Define DASHBOARD_PASSWORD}
+      CTRADER_CLIENT_ID: ${CTRADER_CLIENT_ID:-}
+      CTRADER_CLIENT_SECRET: ${CTRADER_CLIENT_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+    ports:
+      - "${DASHBOARD_PORT:-8088}:8000"
+
+volumes:
+  cavb-db:
+  cavb-state:

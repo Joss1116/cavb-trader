@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAVB · Monitor</title>
+<script src="/static/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0e1115; --panel: #161a20; --line: #232932; --text: #e7eaee; --muted: #8b95a3;
+    --pos: #3ccf91; --neg: #ff6b6b; --warn: #f5b84a; --accent: #6cb6ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 22px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
+  .pill.ok { color: var(--pos); border-color: #1f5e45; background: #0f2a20; }
+  .pill.warn { color: var(--warn); border-color: #6b5020; background: #2a2110; }
+  .pill.bad { color: var(--neg); border-color: #6b2525; background: #2a1212; }
+  .meta { color: var(--muted); font-size: 12px; }
+  header .meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spacer { flex: 1; }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 7px 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; }
+  button:hover { border-color: #3a4350; }
+  button.danger { color: var(--neg); border-color: #5a2323; }
+  main { padding: 18px 22px 40px; display: grid; gap: 16px; max-width: 1500px; margin: 0 auto; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi .sub { color: var(--muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); }
+  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 1000px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; }
+  .scroll { max-height: 420px; overflow: auto; }
+  .chart-wrap { height: 300px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 10px; font-size: 12px; }
+  .seg button.on { background: #222a35; color: var(--accent); }
+  .cmp td:first-child { color: var(--muted); }
+  .empty { color: var(--muted); padding: 18px 4px; }
+  .lvl-ERROR { color: var(--neg); } .lvl-WARN { color: var(--warn); }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .detail { max-width: 640px; overflow: hidden; text-overflow: ellipsis; }
+  .banner { padding: 10px 14px; border-radius: 10px; border: 1px solid #6b5020; background: #2a2110; color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>CAVB · Monitor</h1>
+  <span id="state" class="pill">cargando…</span>
+  <span id="envpill" class="pill"></span>
+  <span class="meta" id="meta"></span>
+  <button id="btnPause">Pausar</button>
+  <button id="btnClose" class="danger">Cerrar todo</button>
+  <button onclick="location.href='/ctrader/connect'">Conectar cTrader</button>
+</header>
+<main>
+  <div id="banner"></div>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Equity y balance
+        <span class="right seg" id="ranges">
+          <button data-d="1">1D</button><button data-d="7">7D</button><button data-d="30" class="on">30D</button><button data-d="365">1A</button><button data-d="3650">Todo</button>
+        </span>
+      </h2>
+      <div class="chart-wrap"><canvas id="eqChart"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Forward vs backtest L175</h2>
+      <table class="cmp" id="cmp"></table>
+      <p class="meta" style="margin:10px 0 0">El backtest es la referencia del reporte MT5 2018-2026. Con menos de ~50 operaciones las diferencias todavía son ruido.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Posiciones abiertas</h2>
+    <div id="positions"></div>
+  </section>
+
+  <section class="grid3">
+    <div class="card"><h2>Por motor</h2><div id="byModel"></div></div>
+    <div class="card"><h2>Por versión del modelo</h2><div id="byVersion"></div></div>
+    <div class="card"><h2>Por hora (servidor)</h2><div id="byHour"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Operaciones <span class="right meta" id="tradesCount"></span></h2>
+    <div class="scroll" id="trades"></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Señales recientes</h2>
+      <div class="scroll" id="signals"></div>
+    </div>
+    <div class="card">
+      <h2>Bloqueos (14 días)</h2>
+      <div id="blocks"></div>
+      <h2 style="margin-top:18px">Espejo paper (R por motor)</h2>
+      <div id="paper"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Eventos <span class="right seg" id="evlvl"><button data-l="" class="on">Todos</button><button data-l="WARN">Avisos</button><button data-l="ERROR">Errores</button></span></h2>
+    <div class="scroll" id="events"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (x, d = 2) => (x === null || x === undefined || isNaN(x)) ? "—" : Number(x).toLocaleString("es-DO", {minimumFractionDigits: d, maximumFractionDigits: d});
+const sign = (x, d = 2) => (x === null || x === undefined) ? "—" : (x >= 0 ? "+" : "") + fmt(x, d);
+const cls = (x) => x > 0 ? "pos" : (x < 0 ? "neg" : "");
+const dt = (s) => s ? new Date(s).toLocaleString("es-DO", {month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit"}) : "—";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+async function api(path, opts) { const r = await fetch(path, opts); if (!r.ok) throw new Error(await r.text()); return r.json(); }
+
+function table(rows, cols) {
+  if (!rows || !rows.length) return '<div class="empty">Sin datos todavía.</div>';
+  let h = "<table><thead><tr>" + cols.map(c => `<th class="${c.num ? "num" : ""}">${c.t}</th>`).join("") + "</tr></thead><tbody>";
+  for (const r of rows) h += "<tr>" + cols.map(c => { const v = c.f ? c.f(r) : esc(r[c.k]); return `<td class="${c.num ? "num" : ""} ${c.c ? c.c(r) : ""}">${v}</td>`; }).join("") + "</tr>";
+  return h + "</tbody></table>";
+}
+
+let ccy = "";
+let paused = false;
+async function loadOverview() {
+  const o = await api("/api/overview");
+  const s = o.status || {}, ex = s.extra || {}, st = o.stats || {};
+  ccy = ex.deposit_ccy || "";
+  paused = !!(o.control && o.control.paused);
+  const age = s.age_s;
+  let state = s.state || "SIN DATOS", klass = "ok";
+  if (age === undefined || age === null) { state = "SIN DATOS"; klass = "bad"; }
+  else if (age > 90) { state = `SIN LATIDO (${Math.round(age)}s)`; klass = "bad"; }
+  else if (["PAUSADO", "BLOQUEADO", "OBSERVANDO", "RECONECTANDO"].includes(state)) klass = "warn";
+  else if (state !== "OPERANDO") klass = "bad";
+  $("state").textContent = state; $("state").className = "pill " + klass;
+  $("envpill").textContent = (s.environment || "?").toUpperCase();
+  $("envpill").className = "pill " + (s.environment === "live" ? "bad" : "ok");
+  $("meta").textContent = `${s.symbol || ""} · ${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} ${s.broker ? "(" + s.broker + ")" : ""} · bid ${fmt(s.bid, 5)} · spread ${fmt(ex.spread_points, 1)} pts · régimen ${ex.regime || "—"} · hora servidor ${ex.server_time || "—"}`;
+  $("btnPause").textContent = paused ? "Reanudar" : "Pausar";
+  $("banner").innerHTML = s.state === "SIN_CREDENCIALES" ? '<div class="banner">El bot no tiene credenciales de cTrader. Pulsa “Conectar cTrader” y autoriza tu cuenta demo.</div>'
+    : (s.lock_reason ? `<div class="banner">RiskGuardian bloqueó nuevas entradas: ${esc(s.lock_reason)}</div>` : "");
+
+  const eq = o.equity || {}, start = o.start_balance, peak = o.peak_equity;
+  const total = (eq.equity && start) ? eq.equity - start : null;
+  const dd = (peak && eq.equity) ? (peak - eq.equity) / peak * 100 : null;
+  const k = [
+    ["Equity", fmt(eq.equity) + " " + ccy, `balance ${fmt(eq.balance)}`],
+    ["Resultado total", `<span class="${cls(total)}">${sign(total)}</span>`, start ? `${sign(total / start * 100)}% desde ${fmt(start, 0)}` : ""],
+    ["Hoy", `<span class="${cls(o.today.pnl)}">${sign(o.today.pnl)}</span>`, `${o.today.n} cierres`],
+    ["Semana", `<span class="${cls(o.week.pnl)}">${sign(o.week.pnl)}</span>`, `${o.week.n} cierres`],
+    ["Mes", `<span class="${cls(o.month.pnl)}">${sign(o.month.pnl)}</span>`, `${o.month.n} cierres`],
+    ["Drawdown actual", `<span class="${dd > 3 ? "neg" : ""}">${fmt(dd)}%</span>`, `límite ${fmt(ex.max_equity_dd)}% · día ${fmt(ex.daily_dd)}% / ${fmt(ex.max_daily_loss)}%`],
+    ["Win rate", fmt(st.win_rate, 1) + "%", `${st.wins || 0} de ${st.trades || 0}`],
+    ["Profit factor", fmt(st.profit_factor), `R medio ${fmt(st.avg_r)}`],
+  ];
+  $("kpis").innerHTML = k.map(([l, v, sub]) => `<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub}</div></div>`).join("");
+
+  const b = o.backtest;
+  const rows = [
+    ["Win rate", fmt(st.win_rate, 1) + "%", fmt(b.win_rate, 1) + "%"],
+    ["Profit factor", fmt(st.profit_factor), fmt(b.profit_factor)],
+    ["Operaciones / mes", fmt(st.trades_per_month, 1), fmt(b.trades_per_month, 1)],
+    ["Drawdown máx. relativo", fmt(dd) + "% (actual)", fmt(b.max_dd_pct) + "%"],
+    ["Slippage medio", fmt(st.avg_slip_r, 3) + " R", "0.03 R tolera · 0.05 R límite"],
+    ["Operaciones cerradas", st.trades || 0, "1,160 (105 meses)"],
+  ];
+  $("cmp").innerHTML = "<tr><th></th><th class='num'>Forward</th><th class='num'>Backtest</th></tr>" + rows.map(r => `<tr><td>${r[0]}</td><td class="num">${r[1]}</td><td class="num">${r[2]}</td></tr>`).join("");
+}
+
+let chart, range = 30;
+async function loadEquity() {
+  const rows = await api("/api/equity?days=" + range);
+  const labels = rows.map(r => new Date(r.t));
+  const data = {labels, datasets: [
+    {label: "Equity", data: rows.map(r => r.equity), borderColor: "#6cb6ff", backgroundColor: "rgba(108,182,255,.08)", fill: true, pointRadius: 0, tension: .2, borderWidth: 2},
+    {label: "Balance", data: rows.map(r => r.balance), borderColor: "#8b95a3", pointRadius: 0, borderDash: [4, 4], borderWidth: 1.5},
+  ]};
+  if (chart) { chart.data = data; chart.update("none"); return; }
+  chart = new Chart($("eqChart"), {type: "line", data, options: {
+    maintainAspectRatio: false, animation: false, interaction: {mode: "index", intersect: false},
+    plugins: {legend: {labels: {color: "#8b95a3", boxWidth: 12}}, tooltip: {callbacks: {title: (i) => i[0].label ? new Date(i[0].parsed.x || i[0].label).toLocaleString("es-DO") : ""}}},
+    scales: {x: {type: "category", ticks: {color: "#8b95a3", maxTicksLimit: 8, callback: function(v) { const d = this.getLabelForValue(v); return new Date(d).toLocaleDateString("es-DO", {month: "short", day: "2-digit"}); }}, grid: {color: "#1c2128"}},
+             y: {ticks: {color: "#8b95a3"}, grid: {color: "#1c2128"}}}}});
+}
+
+async function loadTables() {
+  const [pos, trades, br, sig] = await Promise.all([api("/api/positions"), api("/api/trades?limit=300"), api("/api/breakdown"), api("/api/signals?limit=120")]);
+  $("positions").innerHTML = table(pos, [
+    {t: "#", k: "position_id"}, {t: "Lado", f: r => r.side === "BUY" ? '<span class="pos">COMPRA</span>' : '<span class="neg">VENTA</span>'},
+    {t: "Lotes", k: "volume", num: 1}, {t: "Entrada", f: r => fmt(r.entry_price, 5), num: 1}, {t: "SL", f: r => fmt(r.sl, 5), num: 1}, {t: "TP", f: r => fmt(r.tp, 5), num: 1},
+    {t: "Riesgo", f: r => fmt(r.risk_money), num: 1}, {t: "Motor", k: "entry_model"}, {t: "Hora", k: "hour"}, {t: "Abierta", f: r => dt(r.entry_time)}]);
+  $("tradesCount").textContent = trades.length + " más recientes";
+  $("trades").innerHTML = table(trades, [
+    {t: "#", k: "position_id"}, {t: "Lado", f: r => r.side === "BUY" ? "COMPRA" : "VENTA"}, {t: "Lotes", k: "volume", num: 1},
+    {t: "Entrada", f: r => dt(r.entry_time)}, {t: "Precio", f: r => fmt(r.entry_price, 5), num: 1},
+    {t: "Salida", f: r => dt(r.exit_time)}, {t: "Precio", f: r => fmt(r.exit_price, 5), num: 1},
+    {t: "Neto", f: r => `<span class="${cls(r.net)}">${sign(r.net)}</span>`, num: 1}, {t: "R", f: r => `<span class="${cls(r.r_multiple)}">${sign(r.r_multiple)}</span>`, num: 1},
+    {t: "Motor", k: "entry_model"}, {t: "H", k: "hour"}, {t: "Grado", k: "quality_grade"}, {t: "Slip R", f: r => fmt(r.slippage_r, 3), num: 1},
+    {t: "Versión", f: r => `<span class="mono">${esc(r.model_version)}</span>`}, {t: "Estado", k: "status"}]);
+  const brCols = [{t: "", k: "k"}, {t: "N", k: "n", num: 1}, {t: "Neto", f: r => `<span class="${cls(r.net)}">${sign(r.net)}</span>`, num: 1}, {t: "R medio", f: r => sign(r.avg_r), num: 1}, {t: "WR", f: r => fmt(r.wr, 0) + "%", num: 1}];
+  $("byModel").innerHTML = table(br.by_model, brCols);
+  $("byVersion").innerHTML = table(br.by_version, [{t: "Versión", f: r => `<span class="mono" title="${esc(r.notes || "")}">${esc(r.k)}</span>`}, {t: "Desde", f: r => dt(r.desde)}, ...brCols.slice(1)]);
+  $("byHour").innerHTML = table(br.by_hour, brCols.slice(0, 4));
+  $("paper").innerHTML = table(br.paper, [{t: "Motor", k: "k"}, {t: "N", k: "n", num: 1}, {t: "Suma R", f: r => sign(r.sum_r), num: 1}, {t: "R medio", f: r => sign(r.avg_r), num: 1}]);
+  $("signals").innerHTML = table(sig.rows, [{t: "Hora", f: r => dt(r.ts)}, {t: "Válida", f: r => r.valid ? '<span class="pos">sí</span>' : "no"},
+    {t: "Dir", k: "direction"}, {t: "Motor", k: "entry_model"}, {t: "Bloqueo", k: "block_reason"}, {t: "H", k: "hour"}, {t: "Régimen", k: "regime"}]);
+  $("blocks").innerHTML = table(sig.blocks, [{t: "Motivo", k: "k"}, {t: "Veces", k: "n", num: 1}]);
+}
+
+let evLevel = "";
+async function loadEvents() {
+  const ev = await api("/api/events?limit=200&level=" + evLevel);
+  $("events").innerHTML = table(ev, [{t: "Hora", f: r => dt(r.ts)}, {t: "Nivel", f: r => `<span class="lvl-${r.level}">${r.level}</span>`},
+    {t: "Evento", k: "name"}, {t: "Detalle", f: r => `<div class="detail mono" title="${esc(r.detail)}">${esc(r.detail)}</div>`}]);
+}
+
+$("ranges").addEventListener("click", e => { if (!e.target.dataset.d) return; range = +e.target.dataset.d; [...$("ranges").children].forEach(b => b.classList.toggle("on", b === e.target)); loadEquity(); });
+$("evlvl").addEventListener("click", e => { if (e.target.dataset.l === undefined) return; evLevel = e.target.dataset.l; [...$("evlvl").children].forEach(b => b.classList.toggle("on", b === e.target)); loadEvents(); });
+$("btnPause").onclick = async () => {
+  const action = paused ? "resume" : "pause";
+  if (action === "pause" && !confirm("¿Pausar el bot? No abrirá operaciones ni moverá stops; los SL/TP ya puestos siguen en el broker.")) return;
+  await api("/api/control", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action})});
+  refresh();
+};
+$("btnClose").onclick = async () => {
+  const t = prompt("Esto cierra a mercado TODAS las posiciones del bot. Escribe CERRAR para confirmar.");
+  if (t !== "CERRAR") return;
+  await api("/api/control", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action: "close_all", confirm: "CERRAR"})});
+  alert("Orden enviada. El bot cerrará las posiciones en unos segundos.");
+};
+
+async function refresh() {
+  try { await loadOverview(); await Promise.all([loadEquity(), loadTables(), loadEvents()]); }
+  catch (e) { $("state").textContent = "ERROR"; $("state").className = "pill bad"; console.error(e); }
+}
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>

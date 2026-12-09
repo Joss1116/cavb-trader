@@ -152,7 +152,7 @@ async function loadOverview() {
   $("state").textContent = state; $("state").className = "pill " + klass;
   $("envpill").textContent = (s.environment || "?").toUpperCase();
   $("envpill").className = "pill " + (s.environment === "live" ? "bad" : "ok");
-  $("meta").textContent = `${s.symbol || ""} · ${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} ${s.broker ? "(" + s.broker + ")" : ""} · bid ${fmt(s.bid, 5)} · spread ${fmt(ex.spread_points, 1)} pts · régimen ${ex.regime || "—"} · hora servidor ${ex.server_time || "—"}`;
+  $("meta").textContent = `${s.symbol || ""} · ${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} ${s.broker ? "(" + s.broker + ")" : ""} · bid ${fmt(s.bid, 5)} · spread ${fmt(ex.spread_points, 1)} pts · régimen ${ex.regime || "—"} · ${(ex.timeframe || "").replace("PERIOD_", "")} · última vela evaluada ${ex.last_eval_bar || "—"} (${ex.evals || 0} desde el arranque) · hora servidor ${ex.server_time || "—"}`;
   $("btnPause").textContent = paused ? "Reanudar" : "Pausar";
   $("banner").innerHTML = s.state === "SIN_CREDENCIALES" ? '<div class="banner">El bot no tiene credenciales de cTrader. Pulsa “Conectar cTrader” y autoriza tu cuenta demo.</div>'
     : (s.lock_reason ? `<div class="banner">RiskGuardian bloqueó nuevas entradas: ${esc(s.lock_reason)}</div>` : "");

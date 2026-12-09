@@ -91,7 +91,10 @@ class Sink:
         self.store.paper_trade(row)
 
     def regime(self, row):
+        # se llama una vez por vela evaluada por el modelo
         self.bot.regime = row.get("label")
+        self.bot.last_eval_bar = mql.TimeToString(row.get("time", 0))
+        self.bot.evals += 1
 
 
 class Bot:
@@ -103,6 +106,8 @@ class Bot:
         self.last_opened = None
         self.lock_reason = ""
         self.regime = ""
+        self.last_eval_bar = ""
+        self.evals = 0
         self.disconnected = threading.Event()
         self.last_lock_alert = ""
         self.summary_day = None
@@ -283,7 +288,8 @@ class Bot:
                     account=f"{self.term.trader_login}", broker=self.term.broker_name, symbol=self.symbol,
                     bid=self.term._bid, ask=self.term._ask,
                     last_bar=mql.TimeToString(bars.time[-1]) if bars.time else "", lock_reason=lock,
-                    extra={"regime": self.regime, "daily_dd": guardian.DailyDrawdownPercent(),
+                    extra={"regime": self.regime, "last_eval_bar": self.last_eval_bar, "evals": self.evals,
+                           "timeframe": mql.TF_NAMES.get(self.term.base_tf, ""), "daily_dd": guardian.DailyDrawdownPercent(),
                            "equity_dd": guardian.EquityDrawdownPercent(), "deposit_ccy": self.term.deposit_ccy,
                            "server_time": mql.TimeToString(self.term.server_time(), 7),
                            "risk_percent": C.Risk_Percent, "max_daily_loss": C.Max_Daily_Loss_Percent,

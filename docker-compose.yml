@@ -58,6 +58,8 @@ services:
       # model = corre el EA traducido (Python). monitor = no opera, solo vigila la cuenta donde corre el cBot.
       BOT_MODE: ${BOT_MODE:-monitor}
       CBOT_ENABLE_EXECUTION: ${CBOT_ENABLE_EXECUTION:-false}
+      # Cambia la etiqueta para volver a empezar el dashboard de cero (lo anterior se archiva, no se borra).
+      DASHBOARD_RESET_TAG: ${DASHBOARD_RESET_TAG:-cbot_20261209}
       ALLOW_LIVE: ${ALLOW_LIVE:-no}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}

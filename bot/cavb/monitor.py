@@ -64,6 +64,7 @@ class Monitor:
         self.tg = Telegram(os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID"),
                            prefix=f"CAVB.Spotware {self.env.upper()}")
         self.store = Store(database_url(), self.version, self.preset, self.env)
+        self._archive_previous()
         self.tokens, acc = self.store.load_tokens()
         if not self.tokens or not os.environ.get("CTRADER_CLIENT_ID"):
             self.store.status(state="SIN_CREDENCIALES", preset=self.preset, model_version=self.version,
@@ -81,6 +82,27 @@ class Monitor:
         self.tg.send(f"👀 Monitor iniciado para {self.preset} ({self.version}). Cuenta {self.login} "
                      f"({self.broker}), saldo {self.balance:.2f} {self.deposit_ccy}.")
         self.main_loop()
+
+    def _archive_previous(self):
+        """Reinicio del dashboard: una vez por etiqueta, copia los datos anteriores al esquema 'archivo'
+        y vacia las tablas, para que el dashboard muestre solo este modelo desde ahora. No borra nada."""
+        tag = os.environ.get("DASHBOARD_RESET_TAG", "").strip()
+        if not tag:
+            return
+        safe = "".join(ch for ch in tag.lower() if ch.isalnum() or ch == "_")
+        self.store.query("CREATE TABLE IF NOT EXISTS resets (tag TEXT PRIMARY KEY, ts TIMESTAMPTZ DEFAULT now())")
+        if self.store.query("SELECT 1 FROM resets WHERE tag=%s", (tag,)):
+            return
+        self.store.query("CREATE SCHEMA IF NOT EXISTS archivo")
+        for t in ("trades", "equity", "events", "signals", "paper_trades"):
+            self.store.query(f"CREATE TABLE IF NOT EXISTS archivo.{t}_{safe} AS SELECT * FROM {t}")
+            self.store.query(f"TRUNCATE {t}")
+        self.store.query("UPDATE control SET paused=false, close_all=false WHERE id=1")
+        self.store.query("INSERT INTO resets (tag) VALUES (%s)", (tag,))
+        self.store.query("INSERT INTO events (level, name, detail, model_version) VALUES "
+                         "('INFO','DASHBOARD_REINICIADO',%s,%s)",
+                         (f"Datos anteriores guardados en el esquema archivo (*_{safe})", self.version))
+        log.info("dashboard reiniciado: datos anteriores archivados con sufijo %s", safe)
 
     def _run_loop(self):
         asyncio.set_event_loop(self.loop)

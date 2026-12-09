@@ -20,7 +20,16 @@
   .pill.warn { color: var(--warn); border-color: #6b5020; background: #2a2110; }
   .pill.bad { color: var(--neg); border-color: #6b2525; background: #2a1212; }
   .meta { color: var(--muted); font-size: 12px; }
-  header .meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .meta { display: none; }
+  .spacer { flex: 1; }
+  .live { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .live .card { padding: 10px 12px; }
+  .live .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .live .v { font-size: 15px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .card { min-width: 0; }
+  .card > div, .scroll { overflow-x: auto; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--pos); margin-right: 6px; animation: pulse 2s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
   .spacer { flex: 1; }
   button { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 7px 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; }
   button:hover { border-color: #3a4350; }
@@ -34,7 +43,7 @@
   .pos { color: var(--pos); } .neg { color: var(--neg); }
   .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  @media (max-width: 1000px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
   h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -60,6 +69,7 @@
   <span id="state" class="pill">cargando…</span>
   <span id="envpill" class="pill"></span>
   <span class="meta" id="meta"></span>
+  <span class="spacer"></span>
   <button id="btnPause">Pausar</button>
   <button id="btnClose" class="danger">Cerrar todo</button>
   <button onclick="location.href='/ctrader/connect'">Conectar cTrader</button>
@@ -67,6 +77,7 @@
 </header>
 <main>
   <div id="banner"></div>
+  <section class="live" id="live"></section>
   <section class="kpis" id="kpis"></section>
 
   <section class="grid2">
@@ -153,6 +164,20 @@ async function loadOverview() {
   $("envpill").textContent = (s.environment || "?").toUpperCase();
   $("envpill").className = "pill " + (s.environment === "live" ? "bad" : "ok");
   $("meta").textContent = `${s.symbol || ""} · ${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} ${s.broker ? "(" + s.broker + ")" : ""} · bid ${fmt(s.bid, 5)} · spread ${fmt(ex.spread_points, 1)} pts · régimen ${ex.regime || "—"} · ${(ex.timeframe || "").replace("PERIOD_", "")} · última vela evaluada ${ex.last_eval_bar || "—"} (${ex.evals || 0} desde el arranque) · hora servidor ${ex.server_time || "—"}`;
+  const tf = (ex.timeframe || "").replace("PERIOD_", "");
+  const liveItems = [
+    ["Símbolo · preset", `${esc(s.symbol || "—")} · ${esc(s.preset || "—")}`],
+    ["Timeframe", tf || "—"],
+    ["Última vela evaluada", `<span class="dot"></span>${esc(ex.last_eval_bar || "—")}`],
+    ["Velas evaluadas", ex.evals ?? 0],
+    ["Régimen", esc(ex.regime || "—")],
+    ["Precio (bid / spread)", `${fmt(s.bid, 5)} / ${fmt(ex.spread_points, 1)} pts`],
+    ["Riesgo por operación", fmt(ex.risk_percent) + "%"],
+    ["Hora servidor", esc(ex.server_time || "—")],
+    ["Cuenta", `${esc(s.account || "—")} ${s.broker ? "(" + esc(s.broker) + ")" : ""}`],
+    ["Versión modelo", `<span class="mono">${esc(s.model_version || "—")}</span>`],
+  ];
+  $("live").innerHTML = liveItems.map(([l, v]) => `<div class="card"><div class="label">${l}</div><div class="v">${v}</div></div>`).join("");
   $("btnPause").textContent = paused ? "Reanudar" : "Pausar";
   $("banner").innerHTML = s.state === "SIN_CREDENCIALES" ? '<div class="banner">El bot no tiene credenciales de cTrader. Pulsa “Conectar cTrader” y autoriza tu cuenta demo.</div>'
     : (s.lock_reason ? `<div class="banner">RiskGuardian bloqueó nuevas entradas: ${esc(s.lock_reason)}</div>` : "");
@@ -189,7 +214,7 @@ async function loadEquity() {
   const rows = await api("/api/equity?days=" + range);
   const labels = rows.map(r => new Date(r.t));
   const data = {labels, datasets: [
-    {label: "Equity", data: rows.map(r => r.equity), borderColor: "#6cb6ff", backgroundColor: "rgba(108,182,255,.08)", fill: true, pointRadius: 0, tension: .2, borderWidth: 2},
+    {label: "Equity", data: rows.map(r => r.equity), borderColor: "#6cb6ff", backgroundColor: "rgba(108,182,255,.08)", fill: true, pointRadius: rows.length < 40 ? 3 : 0, tension: .2, borderWidth: 2},
     {label: "Balance", data: rows.map(r => r.balance), borderColor: "#8b95a3", pointRadius: 0, borderDash: [4, 4], borderWidth: 1.5},
   ]};
   if (chart) { chart.data = data; chart.update("none"); return; }
@@ -251,7 +276,7 @@ async function refresh() {
   catch (e) { $("state").textContent = "ERROR"; $("state").className = "pill bad"; console.error(e); }
 }
 refresh();
-setInterval(refresh, 15000);
+setInterval(refresh, 10000);
 </script>
 </body>
 </html>

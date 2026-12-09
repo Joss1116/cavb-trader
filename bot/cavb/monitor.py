@@ -7,6 +7,7 @@ de la cuenta. "Pausa" no puede detener al cBot (corre en otro contenedor): solo 
 """
 import asyncio
 import hashlib
+import re
 import logging
 import os
 import sys
@@ -23,6 +24,124 @@ from .store import Store, database_url
 log = logging.getLogger("cavb.monitor")
 
 ALGO_PATH = os.environ.get("CBOT_ALGO", "/app/cbot/CAVB.Spotware.algo")
+CBOT_LOG = os.environ.get("CBOT_LOG", "/cbotlogs/cbot.log")
+OFFSET_FILE = os.path.join(os.environ.get("STATE_DIR", "/data"), "cbotlog.offset")
+MAX_LOG_BYTES = 20 * 1024 * 1024
+
+_NUM = r"[-+]?[\d.,]+"
+RE_SIGNAL = re.compile(r"CAVB SIGNAL \| (\S+) \| (\w+) \| (\S+) \| score=(" + _NUM + r") p=(" + _NUM + r")\s*%\s*"
+                       r"ev=(" + _NUM + r")R horizon=(\d+)m \| (.*)$")
+RE_SIMPLE = re.compile(r"CAVB (BLOCK|OPEN|EXIT|CLOSED|ORDER FAILED|MODIFY FAILED|BLOCKED|exception|analysis failed"
+                       r"|Spotware started|\| symbol unavailable)(.*)$")
+
+
+def _f(x):
+    x = x.strip()
+    if "," in x and "." not in x:
+        x = x.replace(",", ".")
+    return float(x.replace(",", ""))
+
+
+class CBotLog:
+    """Lee el log del cBot (lo escribe el contenedor cbot con tee) y lo convierte en senales y eventos."""
+
+    def __init__(self, monitor):
+        self.m = monitor
+        self.offset = 0
+        self.min_score = float(os.environ.get("CBOT_MIN_SCORE", "62"))
+        self.min_prob = float(os.environ.get("CBOT_MIN_PROB", "0.58"))
+        self.last_signal = ""
+        self.signals = 0
+        self.locked = False
+        self.last_by_symbol = {}
+        try:
+            with open(OFFSET_FILE) as fh:
+                self.offset = int(fh.read().strip() or 0)
+        except (OSError, ValueError):
+            self.offset = 0
+
+    def poll(self):
+        try:
+            size = os.path.getsize(CBOT_LOG)
+        except OSError:
+            return
+        if size < self.offset:
+            self.offset = 0
+        if size == self.offset:
+            return
+        with open(CBOT_LOG, "rb") as fh:
+            fh.seek(self.offset)
+            data = fh.read(4 * 1024 * 1024)
+        cut = data.rfind(b"\n")
+        if cut < 0:
+            return
+        chunk = data[:cut + 1]
+        self.offset += len(chunk)
+        for raw in chunk.decode("utf-8", "replace").splitlines():
+            try:
+                self.handle(raw)
+            except Exception:  # noqa: BLE001
+                log.exception("no pude interpretar linea del cBot: %s", raw[:200])
+        if self.offset > MAX_LOG_BYTES and self.offset >= size:
+            try:
+                os.truncate(CBOT_LOG, 0)       # tee escribe en modo append: es seguro vaciarlo
+                self.offset = 0
+            except OSError:
+                pass
+        try:
+            with open(OFFSET_FILE, "w") as fh:
+                fh.write(str(self.offset))
+        except OSError:
+            pass
+
+    def _block_reason(self, score, prob, ev):
+        if score < self.min_score:
+            return f"score<{self.min_score:g}"
+        if prob < self.min_prob:
+            return f"prob<{self.min_prob:g}"
+        if ev <= 0.05:
+            return "ev<=0.05R"
+        return "spread vs stop"
+
+    def handle(self, line):
+        m = RE_SIGNAL.search(line)
+        if m:
+            sym, direction, strategy = m.group(1), m.group(2), m.group(3)
+            score, prob, ev = _f(m.group(4)), _f(m.group(5)) / 100.0, _f(m.group(6))
+            horizon, expl = int(m.group(7)), m.group(8).strip()
+            kv = dict(p.split("=", 1) for p in expl.split(";") if "=" in p)
+            valid = direction in ("Long", "Short")
+            row = {"bar_time": int(time.time()), "valid": valid,
+                   "direction": {"Long": "BUY", "Short": "SELL"}.get(direction, "NONE"),
+                   "entry_model": strategy, "block_reason": "" if valid else self._block_reason(score, prob, ev),
+                   "hour": time.gmtime().tm_hour, "symbol": sym, "score": score, "probability": prob,
+                   "ev_r": ev, "horizon_min": horizon, "regime": kv.get("regime", ""), **kv}
+            self.m.store.signal(row)
+            self.last_by_symbol[sym] = row
+            self.signals += 1
+            self.last_signal = f"{sym} {time.strftime('%H:%M', time.gmtime())} UTC"
+            return
+        m = RE_SIMPLE.search(line)
+        if not m:
+            return
+        kind, rest = m.group(1), m.group(2).strip(" |")
+        if kind == "BLOCK":
+            parts = [p.strip() for p in rest.split("|")]
+            sym, reason = parts[0], (parts[1] if len(parts) > 1 else "")
+            self.locked = reason == "risk guardian locked"
+            # la senal valida de ese simbolo queda marcada con el motivo del bloqueo
+            self.m.store.write("UPDATE signals SET block_reason=%s WHERE id=(SELECT id FROM signals "
+                               "WHERE data->>'symbol'=%s AND valid ORDER BY id DESC LIMIT 1)", (reason, sym))
+            self.m.store.event("INFO", "CBOT_BLOCK", f"symbol={sym};reason={reason}")
+            return
+        level = "WARN" if kind in ("ORDER FAILED", "MODIFY FAILED", "BLOCKED", "| symbol unavailable") else (
+            "ERROR" if kind in ("exception", "analysis failed") else "INFO")
+        name = "CBOT_" + kind.strip("| ").upper().replace(" ", "_")
+        self.m.store.event(level, name, rest[:500])
+        if kind == "OPEN":
+            self.locked = False
+        if level == "ERROR":
+            self.m.tg.send(f"⚠️ cBot {kind}: {rest[:300]}")
 
 
 def algo_version():
@@ -54,6 +173,7 @@ class Monitor:
         self.disconnected = threading.Event()
         self.ready = threading.Event()
         self.reset_ts = 0.0
+        self.cblog = None
 
     # ------------------------------------------------------------------ arranque
     def run(self):
@@ -178,9 +298,22 @@ class Monitor:
                 "label": td.label, "comment": td.comment or td.label,
                 "swap": p.swap / 10 ** md, "commission": p.commission / 10 ** md}
 
+    def _decision(self, comment, label):
+        """El cBot pone en el comentario 'Estrategia|p=0.62|h=45'."""
+        d = {"model": label or self.preset}
+        if comment and "|" in comment:
+            parts = comment.split("|")
+            d["model"] = parts[0]
+            for part in parts[1:]:
+                if part.startswith("p="):
+                    d["probability"] = part[2:]
+                elif part.startswith("h="):
+                    d["horizon_min"] = part[2:]
+        return d
+
     def _open_trade(self, d):
         self.store.trade_open(d["id"], d["symbol"], d["side"], d["volume"], d["price"], d["time"], d["sl"], d["tp"],
-                              d["comment"], {"model": d["label"] or self.preset})
+                              d["comment"], self._decision(d["comment"], d["label"]))
 
     async def _reconcile(self, initial=False):
         res = await self.client.request(M.ProtoOAReconcileReq(ctidTraderAccountId=self.account_id))
@@ -336,6 +469,7 @@ class Monitor:
     # ------------------------------------------------------------------ bucle principal
     def main_loop(self):
         next_status = next_equity = next_control = next_reconcile = 0.0
+        self.cblog = CBotLog(self)
         while True:
             if self.disconnected.is_set():
                 self.store.status(state="RECONECTANDO", preset=self.preset, model_version=self.version,
@@ -344,6 +478,10 @@ class Monitor:
                 os._exit(2)
             time.sleep(1)
             now = time.monotonic()
+            try:
+                self.cblog.poll()
+            except Exception:  # noqa: BLE001
+                log.exception("error leyendo el log del cBot")
             try:
                 if now >= next_control:
                     next_control = now + 5
@@ -366,11 +504,13 @@ class Monitor:
                         state="MONITOREANDO CBOT", preset=self.preset, model_version=self.version,
                         environment=self.env, account=f"{self.login}", broker=self.broker,
                         symbol=",".join(syms) or "multi", bid=None, ask=None, last_bar=self.last_event,
-                        lock_reason="",
+                        lock_reason="risk guardian locked (cBot)" if self.cblog.locked else "",
                         extra={"mode": "monitor", "timeframe": "M5/M15/H1/H4", "deposit_ccy": self.deposit_ccy,
                                "open_positions": len(self.positions), "floating": round(self.unrealized, 2),
                                "trading_enabled": os.environ.get("CBOT_ENABLE_EXECUTION", "false") == "true",
-                               "last_eval_bar": self.last_event, "regime": "cBot"})
+                               "last_eval_bar": self.last_event, "regime": "cBot",
+                               "last_signal": self.cblog.last_signal, "evals": self.cblog.signals,
+                               "risk_locked": self.cblog.locked})
             except Exception:  # noqa: BLE001
                 log.exception("error en el monitor")
 

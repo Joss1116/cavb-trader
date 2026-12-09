@@ -68,6 +68,7 @@ services:
       - cavb-state:/data
       - cavb-secrets:/secrets:ro
       - ./cbot:/app/cbot:ro
+      - cavb-cbotlogs:/cbotlogs
     logging:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
@@ -98,6 +99,12 @@ services:
     depends_on:
       ctid-init:
         condition: service_completed_successfully
+    # Igual que el entrypoint de la imagen, pero copiando la salida a /logs/cbot.log para el dashboard.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - umask 000; mkdir -p /logs; touch /logs/cbot.log; chmod 666 /logs/cbot.log; /usr/local/bin/ctrader-cli-entrypoint "$$@" 2>&1 | tee -a /logs/cbot.log
+      - sh
     command:
       - run
       - /mnt/Robots/CAVB.Spotware.algo
@@ -114,6 +121,7 @@ services:
     volumes:
       - ./cbot:/mnt/Robots:ro
       - cavb-ctid:/secrets:ro
+      - cavb-cbotlogs:/logs
     logging:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
@@ -145,3 +153,4 @@ volumes:
   cavb-state:
   cavb-secrets:
   cavb-ctid:
+  cavb-cbotlogs:

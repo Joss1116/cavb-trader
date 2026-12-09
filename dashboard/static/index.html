@@ -174,7 +174,8 @@ async function loadOverview() {
     ["Símbolos con posición", esc(s.symbol || "—")],
     ["Posiciones abiertas", ex.open_positions ?? 0],
     ["Flotante", fmt(ex.floating) + " " + esc(ex.deposit_ccy || "")],
-    ["Último evento", `<span class="dot"></span>${esc(s.last_bar || "—")}`],
+    ["Última señal", `<span class="dot"></span>${esc(ex.last_signal || "—")} (${ex.evals || 0} desde el arranque)`],
+    ["Último evento de cuenta", esc(s.last_bar || "—")],
     ["Cuenta", `${esc(s.account || "—")} ${s.broker ? "(" + esc(s.broker) + ")" : ""}`],
     ["Versión", `<span class="mono">${esc(s.model_version || "—")}</span>`],
   ] : [
@@ -257,7 +258,10 @@ async function loadTables() {
   $("byHour").innerHTML = table(br.by_hour, brCols.slice(0, 4));
   $("paper").innerHTML = table(br.paper, [{t: "Motor", k: "k"}, {t: "N", k: "n", num: 1}, {t: "Suma R", f: r => sign(r.sum_r), num: 1}, {t: "R medio", f: r => sign(r.avg_r), num: 1}]);
   $("signals").innerHTML = table(sig.rows, [{t: "Hora", f: r => dt(r.ts)}, {t: "Válida", f: r => r.valid ? '<span class="pos">sí</span>' : "no"},
-    {t: "Dir", k: "direction"}, {t: "Motor", k: "entry_model"}, {t: "Bloqueo", k: "block_reason"}, {t: "H", k: "hour"}, {t: "Régimen", k: "regime"}]);
+    {t: "Símbolo", f: r => esc(r.symbol || "")}, {t: "Dir", k: "direction"}, {t: "Motor", k: "entry_model"},
+    {t: "Score", f: r => r.score == null ? "" : fmt(r.score, 1), num: 1}, {t: "Prob", f: r => r.prob == null ? "" : fmt(r.prob * 100, 0) + "%", num: 1},
+    {t: "EV R", f: r => r.ev_r == null ? "" : sign(r.ev_r), num: 1},
+    {t: "Bloqueo", k: "block_reason"}, {t: "H", k: "hour"}, {t: "Régimen", k: "regime"}]);
   $("blocks").innerHTML = table(sig.blocks, [{t: "Motivo", k: "k"}, {t: "Veces", k: "n", num: 1}]);
 }
 

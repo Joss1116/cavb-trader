@@ -258,10 +258,12 @@ def breakdown(user=Depends(auth)):
 @app.get("/api/signals")
 def signals(limit: int = 100, user=Depends(auth)):
     rows = q("""SELECT ts, valid, direction, entry_model, block_reason, hour, data->>'regime' AS regime,
-                       data->>'risk_multiplier' AS risk_mult, model_version
+                       data->>'risk_multiplier' AS risk_mult, model_version, data->>'symbol' AS symbol,
+                       (data->>'score')::float AS score, (data->>'probability')::float AS prob,
+                       (data->>'ev_r')::float AS ev_r
                 FROM signals ORDER BY ts DESC LIMIT %s""", (min(limit, 1000),))
     blocks = q("""SELECT block_reason AS k, count(*) AS n FROM signals
-                  WHERE ts >= now() - interval '14 days' GROUP BY 1 ORDER BY n DESC LIMIT 12""")
+                  WHERE ts >= now() - interval '14 days' AND COALESCE(block_reason,'') <> '' GROUP BY 1 ORDER BY n DESC LIMIT 12""")
     return _jsonable({"rows": rows, "blocks": blocks})
 
 

@@ -16,7 +16,8 @@ services:
     volumes:
       - cavb-secrets:/secrets
 
-  db:
+  # Nombre unico: el dashboard comparte la red de Dokploy con otros stacks que tienen un "db".
+  cavb-db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -39,10 +40,10 @@ services:
     build: ./bot
     restart: unless-stopped
     depends_on:
-      db:
+      cavb-db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://cavb@db:5432/cavb
+      DATABASE_URL: postgresql://cavb@cavb-db:5432/cavb
       DATABASE_PASSWORD_FILE: /secrets/db_password
       CAVB_PRESET: ${CAVB_PRESET:-CAVB_L175_DEMO_ACTIVE}
       SYMBOL: ${SYMBOL:-EURUSD}
@@ -69,10 +70,10 @@ services:
     build: ./dashboard
     restart: unless-stopped
     depends_on:
-      db:
+      cavb-db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://cavb@db:5432/cavb
+      DATABASE_URL: postgresql://cavb@cavb-db:5432/cavb
       DATABASE_PASSWORD_FILE: /secrets/db_password
       DASHBOARD_USER: ${DASHBOARD_USER:-admin}
       # Si lo dejas vacio se usa la clave generada en /secrets/dashboard_password (ver logs del dashboard)

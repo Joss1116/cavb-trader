@@ -260,9 +260,18 @@ class CTraderTerminal(BaseTerminal):
         return self.quote_to_deposit
 
     async def _trendbars(self, frm_ms, to_ms):
-        res = await self.client.request(M.ProtoOAGetTrendbarsReq(
-            ctidTraderAccountId=self.account_id, fromTimestamp=int(frm_ms), toTimestamp=int(to_ms),
-            period=MM.ProtoOATrendbarPeriod.Value("M30"), symbolId=self.symbol_id), timeout=60)
+        # cTrader limita las peticiones de historial (~5 por segundo): pausa y reintento con espera creciente
+        for attempt in range(8):
+            try:
+                res = await self.client.request(M.ProtoOAGetTrendbarsReq(
+                    ctidTraderAccountId=self.account_id, fromTimestamp=int(frm_ms), toTimestamp=int(to_ms),
+                    period=MM.ProtoOATrendbarPeriod.Value("M30"), symbolId=self.symbol_id), timeout=60)
+                break
+            except OpenApiError as exc:
+                if "rate limit" not in str(exc).lower() or attempt == 7:
+                    raise
+                await asyncio.sleep(1.5 * (attempt + 1))
+        await asyncio.sleep(0.4)
         out = []
         for b in res.trendbar:
             low = b.low

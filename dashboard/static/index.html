@@ -159,13 +159,24 @@ async function loadOverview() {
   if (age === undefined || age === null) { state = "SIN DATOS"; klass = "bad"; }
   else if (age > 90) { state = `SIN LATIDO (${Math.round(age)}s)`; klass = "bad"; }
   else if (["PAUSADO", "BLOQUEADO", "OBSERVANDO", "RECONECTANDO"].includes(state)) klass = "warn";
+  else if (state === "MONITOREANDO CBOT") klass = ex.trading_enabled ? "ok" : "warn";
   else if (state !== "OPERANDO") klass = "bad";
   $("state").textContent = state; $("state").className = "pill " + klass;
   $("envpill").textContent = (s.environment || "?").toUpperCase();
   $("envpill").className = "pill " + (s.environment === "live" ? "bad" : "ok");
-  $("meta").textContent = `${s.symbol || ""} · ${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} ${s.broker ? "(" + s.broker + ")" : ""} · bid ${fmt(s.bid, 5)} · spread ${fmt(ex.spread_points, 1)} pts · régimen ${ex.regime || "—"} · ${(ex.timeframe || "").replace("PERIOD_", "")} · última vela evaluada ${ex.last_eval_bar || "—"} (${ex.evals || 0} desde el arranque) · hora servidor ${ex.server_time || "—"}`;
+  $("meta").textContent = ex.mode === "monitor" ? `${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} · ${ex.open_positions || 0} posiciones · último evento ${s.last_bar || "—"}` : `${s.symbol || ""} · ${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} ${s.broker ? "(" + s.broker + ")" : ""} · bid ${fmt(s.bid, 5)} · spread ${fmt(ex.spread_points, 1)} pts · régimen ${ex.regime || "—"} · ${(ex.timeframe || "").replace("PERIOD_", "")} · última vela evaluada ${ex.last_eval_bar || "—"} (${ex.evals || 0} desde el arranque) · hora servidor ${ex.server_time || "—"}`;
   const tf = (ex.timeframe || "").replace("PERIOD_", "");
-  const liveItems = [
+  const liveItems = ex.mode === "monitor" ? [
+    ["Modelo", `${esc(s.preset || "—")} (cBot)`],
+    ["Ejecución de órdenes", ex.trading_enabled ? '<span class="pos">ACTIVA (demo)</span>' : '<span class="neg">APAGADA (solo análisis)</span>'],
+    ["Timeframes", esc(ex.timeframe || "—")],
+    ["Símbolos con posición", esc(s.symbol || "—")],
+    ["Posiciones abiertas", ex.open_positions ?? 0],
+    ["Flotante", fmt(ex.floating) + " " + esc(ex.deposit_ccy || "")],
+    ["Último evento", `<span class="dot"></span>${esc(s.last_bar || "—")}`],
+    ["Cuenta", `${esc(s.account || "—")} ${s.broker ? "(" + esc(s.broker) + ")" : ""}`],
+    ["Versión", `<span class="mono">${esc(s.model_version || "—")}</span>`],
+  ] : [
     ["Símbolo · preset", `${esc(s.symbol || "—")} · ${esc(s.preset || "—")}`],
     ["Timeframe", tf || "—"],
     ["Última vela evaluada", `<span class="dot"></span>${esc(ex.last_eval_bar || "—")}`],

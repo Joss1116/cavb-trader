@@ -327,7 +327,11 @@ class Bot:
 
 
 def main():
-    Bot().run()
+    if os.environ.get("BOT_MODE", "model").lower() == "monitor":
+        from .monitor import Monitor
+        Monitor().run()
+    else:
+        Bot().run()
 
 
 if __name__ == "__main__":

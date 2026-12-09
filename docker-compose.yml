@@ -55,6 +55,9 @@ services:
       CTRADER_REFRESH_TOKEN: ${CTRADER_REFRESH_TOKEN:-}
       SERVER_TIME_MODE: ${SERVER_TIME_MODE:-ny_close}
       TRADING_ENABLED: ${TRADING_ENABLED:-true}
+      # model = corre el EA traducido (Python). monitor = no opera, solo vigila la cuenta donde corre el cBot.
+      BOT_MODE: ${BOT_MODE:-monitor}
+      CBOT_ENABLE_EXECUTION: ${CBOT_ENABLE_EXECUTION:-false}
       ALLOW_LIVE: ${ALLOW_LIVE:-no}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
@@ -62,6 +65,54 @@ services:
     volumes:
       - cavb-state:/data
       - cavb-secrets:/secrets:ro
+      - ./cbot:/app/cbot:ro
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  # Escribe la clave de tu cTrader ID (variable CTRADER_CTID_PASSWORD, la pones tu en Dokploy) en un archivo
+  # privado que lee el cTrader CLI. La variable no queda en el contenedor del cBot.
+  ctid-init:
+    image: alpine:3.20
+    restart: "no"
+    environment:
+      CTID_PASSWORD: ${CTRADER_CTID_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        mkdir -p /secrets/ctid
+        printf '%s' "$$CTID_PASSWORD" > /secrets/ctid/ctrader-cli.pwd
+        chmod 444 /secrets/ctid/ctrader-cli.pwd
+        [ -n "$$CTID_PASSWORD" ] || echo "AVISO: falta CTRADER_CTID_PASSWORD; el cBot no podra iniciar sesion"
+    volumes:
+      - cavb-ctid:/secrets
+
+  # Modelo CAVB.Spotware (.algo) corriendo 24/7 con el cTrader CLI oficial de Spotware (Linux, sin escritorio).
+  cbot:
+    image: ghcr.io/spotware/ctrader-console:latest
+    restart: unless-stopped
+    depends_on:
+      ctid-init:
+        condition: service_completed_successfully
+    environment:
+      CTID: ${CTRADER_CTID:-}
+      PWD-FILE: /secrets/ctid/ctrader-cli.pwd
+      ACCOUNT: ${CBOT_ACCOUNT:-6003116}
+      SYMBOL: ${CBOT_CHART_SYMBOL:-EURUSD}
+      PERIOD: ${CBOT_CHART_PERIOD:-m5}
+    command:
+      - run
+      - /mnt/Robots/CAVB.Spotware.algo
+      - --environment-variables
+      - --SymbolList=${CBOT_SYMBOLS:-EURUSD,GBPUSD,USDJPY,USDCHF,AUDUSD,USDCAD,NZDUSD}
+      - --EnableExecution=${CBOT_ENABLE_EXECUTION:-false}
+      - --DemoOnly=true
+      - --RiskPerTradePercent=${CBOT_RISK_PER_TRADE:-0.5}
+    volumes:
+      - ./cbot:/mnt/Robots:ro
+      - cavb-ctid:/secrets:ro
     logging:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
@@ -92,3 +143,4 @@ volumes:
   cavb-db:
   cavb-state:
   cavb-secrets:
+  cavb-ctid:

@@ -53,6 +53,7 @@ class Monitor:
         self.deals_seen = set()
         self.disconnected = threading.Event()
         self.ready = threading.Event()
+        self.reset_ts = 0.0
 
     # ------------------------------------------------------------------ arranque
     def run(self):
@@ -91,7 +92,11 @@ class Monitor:
             return
         safe = "".join(ch for ch in tag.lower() if ch.isalnum() or ch == "_")
         self.store.query("CREATE TABLE IF NOT EXISTS resets (tag TEXT PRIMARY KEY, ts TIMESTAMPTZ DEFAULT now())")
-        if self.store.query("SELECT 1 FROM resets WHERE tag=%s", (tag,)):
+        row = self.store.query("SELECT extract(epoch FROM ts) FROM resets WHERE tag=%s", (tag,))
+        if row:
+            self.reset_ts = float(row[0][0])
+            # operaciones anteriores al reinicio ya estan en el archivo: no se vuelven a mostrar
+            self.store.query("DELETE FROM trades WHERE entry_time < to_timestamp(%s)", (self.reset_ts,))
             return
         self.store.query("CREATE SCHEMA IF NOT EXISTS archivo")
         for t in ("trades", "equity", "events", "signals", "paper_trades"):
@@ -99,6 +104,7 @@ class Monitor:
             self.store.query(f"TRUNCATE {t}")
         self.store.query("UPDATE control SET paused=false, close_all=false WHERE id=1")
         self.store.query("INSERT INTO resets (tag) VALUES (%s)", (tag,))
+        self.reset_ts = time.time()
         self.store.query("INSERT INTO events (level, name, detail, model_version) VALUES "
                          "('INFO','DASHBOARD_REINICIADO',%s,%s)",
                          (f"Datos anteriores guardados en el esquema archivo (*_{safe})", self.version))
@@ -202,7 +208,7 @@ class Monitor:
         try:
             res = await self.client.request(M.ProtoOADealListByPositionIdReq(
                 ctidTraderAccountId=self.account_id, positionId=pid,
-                fromTimestamp=now_ms - 30 * 86400 * 1000, toTimestamp=now_ms))
+                fromTimestamp=max(now_ms - 30 * 86400 * 1000, int(self.reset_ts * 1000)), toTimestamp=now_ms))
         except OpenApiError as exc:
             log.warning("sin deals para %s: %s", pid, exc)
             return
@@ -213,7 +219,8 @@ class Monitor:
         now_ms = int(time.time() * 1000)
         try:
             res = await self.client.request(M.ProtoOADealListReq(
-                ctidTraderAccountId=self.account_id, fromTimestamp=now_ms - days * 86400 * 1000,
+                ctidTraderAccountId=self.account_id,
+                fromTimestamp=max(now_ms - days * 86400 * 1000, int(self.reset_ts * 1000)),
                 toTimestamp=now_ms, maxRows=1000), timeout=60)
         except OpenApiError as exc:
             log.warning("no se pudo traer el historial de deals: %s", exc)

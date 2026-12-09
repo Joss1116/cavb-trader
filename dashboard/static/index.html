@@ -89,7 +89,7 @@
       </h2>
       <div class="chart-wrap"><canvas id="eqChart"></canvas></div>
     </div>
-    <div class="card">
+    <div class="card" id="cmpCard">
       <h2>Forward vs backtest L175</h2>
       <table class="cmp" id="cmp"></table>
       <p class="meta" style="margin:10px 0 0">El backtest es la referencia del reporte MT5 2018-2026. Con menos de ~50 operaciones las diferencias todavía son ruido.</p>
@@ -166,6 +166,7 @@ async function loadOverview() {
   $("envpill").className = "pill " + (s.environment === "live" ? "bad" : "ok");
   $("meta").textContent = ex.mode === "monitor" ? `${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} · ${ex.open_positions || 0} posiciones · último evento ${s.last_bar || "—"}` : `${s.symbol || ""} · ${s.preset || ""} · v${s.model_version || "?"} · cuenta ${s.account || "?"} ${s.broker ? "(" + s.broker + ")" : ""} · bid ${fmt(s.bid, 5)} · spread ${fmt(ex.spread_points, 1)} pts · régimen ${ex.regime || "—"} · ${(ex.timeframe || "").replace("PERIOD_", "")} · última vela evaluada ${ex.last_eval_bar || "—"} (${ex.evals || 0} desde el arranque) · hora servidor ${ex.server_time || "—"}`;
   const tf = (ex.timeframe || "").replace("PERIOD_", "");
+  $("cmpCard").style.display = ex.mode === "monitor" ? "none" : "";
   const liveItems = ex.mode === "monitor" ? [
     ["Modelo", `${esc(s.preset || "—")} (cBot)`],
     ["Ejecución de órdenes", ex.trading_enabled ? '<span class="pos">ACTIVA (demo)</span>' : '<span class="neg">APAGADA (solo análisis)</span>'],

@@ -37,7 +37,9 @@ services:
       retries: 10
 
   bot:
-    build: ./bot
+    build:
+      context: .
+      dockerfile: bot/Dockerfile
     restart: unless-stopped
     depends_on:
       cavb-db:
@@ -67,7 +69,6 @@ services:
     volumes:
       - cavb-state:/data
       - cavb-secrets:/secrets:ro
-      - ./cbot:/app/cbot:ro
       - cavb-cbotlogs:/cbotlogs
     logging:
       driver: json-file

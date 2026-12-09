@@ -161,7 +161,7 @@ def _jsonable(rows):
 
 @app.get("/", response_class=HTMLResponse)
 def index(user=Depends(auth)):
-    return FileResponse(os.path.join(HERE, "static", "index.html"))
+    return FileResponse(os.path.join(HERE, "static", "index.html"), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/static/chart.umd.min.js")

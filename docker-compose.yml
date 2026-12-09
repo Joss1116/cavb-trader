@@ -96,16 +96,15 @@ services:
     depends_on:
       ctid-init:
         condition: service_completed_successfully
-    environment:
-      CTID: ${CTRADER_CTID:-}
-      PWD-FILE: /secrets/ctid/ctrader-cli.pwd
-      ACCOUNT: ${CBOT_ACCOUNT:-6003116}
-      SYMBOL: ${CBOT_CHART_SYMBOL:-EURUSD}
-      PERIOD: ${CBOT_CHART_PERIOD:-m5}
     command:
       - run
       - /mnt/Robots/CAVB.Spotware.algo
-      - --environment-variables
+      - --ctid=${CTRADER_CTID:-}
+      - --pwd-file=/secrets/ctid/ctrader-cli.pwd
+      - --account=${CBOT_ACCOUNT:-6003116}
+      - --symbol=${CBOT_CHART_SYMBOL:-EURUSD}
+      - --period=${CBOT_CHART_PERIOD:-m5}
+      - --reconnect-timeout=600
       - --SymbolList=${CBOT_SYMBOLS:-EURUSD,GBPUSD,USDJPY,USDCHF,AUDUSD,USDCAD,NZDUSD}
       - --EnableExecution=${CBOT_ENABLE_EXECUTION:-false}
       - --DemoOnly=true

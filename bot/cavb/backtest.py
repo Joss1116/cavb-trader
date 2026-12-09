@@ -17,7 +17,7 @@ import time
 from collections import defaultdict
 from datetime import datetime
 
-from . import engine, logger
+from . import engine, logger, mql
 from .config import C
 from .terminal import SimTerminal
 
@@ -47,12 +47,14 @@ class MemorySink:
         self.events = defaultdict(int)
         self.paper = []
         self.signals = 0
+        self.blocks = defaultdict(int)
 
     def event(self, level, name, detail):
         self.events[name] += 1
 
     def signal(self, row):
         self.signals += 1
+        self.blocks[(row.get("entry_model") or "?", row.get("block_reason"))] += 1
 
     def paper_trade(self, row):
         self.paper.append(row)
@@ -65,7 +67,8 @@ def run(rows, preset, start=None, end=None, balance=10000.0, spread_points=8, co
         warmup_bars=3000, verbose=False):
     C.load(preset)
     term = SimTerminal(balance=balance, spread_points=spread_points, commission_per_lot=commission_per_lot,
-                       state_dir="/tmp", max_bars=10 ** 9)
+                       state_dir="/tmp", max_bars=10 ** 9, base_tf=int(C.Trigger_Timeframe))
+    bar_sec = mql.TF_SECONDS[int(C.Trigger_Timeframe)]
     sink = MemorySink()
     logger.set_sink(sink)
     expert = engine.create_expert(term)
@@ -80,7 +83,7 @@ def run(rows, preset, start=None, end=None, balance=10000.0, spread_points=8, co
     for r in rows[warm:first]:
         term.add_base_bar(*r)
     if first > warm:
-        term.set_price(rows[first - 1][0] + 1799, rows[first - 1][4])
+        term.set_price(rows[first - 1][0] + bar_sec - 1, rows[first - 1][4])
 
     init = expert.OnInit()
     if init != 0:
@@ -92,7 +95,7 @@ def run(rows, preset, start=None, end=None, balance=10000.0, spread_points=8, co
         if t_end is not None and t >= t_end:
             break
         up = c >= o
-        path = [(0, o), (600, l if up else h), (1200, h if up else l), (1799, c)]
+        path = [(0, o), (bar_sec // 3, l if up else h), (2 * bar_sec // 3, h if up else l), (bar_sec - 1, c)]
         hi = lo = o
         for k, (dt, px) in enumerate(path):
             hi = max(hi, px)
@@ -157,6 +160,18 @@ def main():
         models[row.get("entry_model", "?")][0] += 1
         models[row.get("entry_model", "?")][1] += row.get("result_r", 0.0)
     print("  R por motor (espejo paper):", {k: (n, round(r, 2)) for k, (n, r) in models.items()})
+    print("  senales evaluadas:", sink.signals)
+    print("  top bloqueos (motor, motivo):")
+    for (m, b), n in sorted(sink.blocks.items(), key=lambda x: -x[1])[:15]:
+        print(f"    {n:6d}  {m}  {b}")
+    print("  top eventos:")
+    for k, n in sorted(sink.events.items(), key=lambda x: -x[1])[:25]:
+        print(f"    {n:6d}  {k}")
+    by_day = defaultdict(int)
+    for tr in term.closed:
+        by_day[tr.time_open // 86400] += 1
+    if by_day:
+        print(f"  operaciones por dia con actividad: media {sum(by_day.values()) / len(by_day):.1f}, dias con trades {len(by_day)}")
 
 
 if __name__ == "__main__":

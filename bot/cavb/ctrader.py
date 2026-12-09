@@ -24,6 +24,8 @@ PORT = 5035
 PRICE_SCALE = 100000.0  # precios de spots/trendbars vienen como enteros * 1e5
 
 PT = MM.ProtoOAPayloadType
+TF_TO_PERIOD = {mql.PERIOD_M1: "M1", mql.PERIOD_M5: "M5", mql.PERIOD_M15: "M15", mql.PERIOD_M30: "M30",
+                mql.PERIOD_H1: "H1", mql.PERIOD_H4: "H4"}
 HEARTBEAT = CM.ProtoHeartbeatEvent().payloadType
 
 # payloadType -> clase de mensaje
@@ -172,6 +174,7 @@ class CTraderTerminal(BaseTerminal):
         self.tick_queue = None                   # lo asigna el runner
         self.last_spot_monotonic = 0.0
         self.broker_name = ""
+        self.period_name = TF_TO_PERIOD[self.base_tf]
 
     # ------------------------------------------------------------- arranque (en el loop)
     async def start(self):
@@ -198,7 +201,7 @@ class CTraderTerminal(BaseTerminal):
                                                              symbolId=[self.symbol_id], subscribeToSpotTimestamp=True))
         await self.client.request(M.ProtoOASubscribeLiveTrendbarReq(ctidTraderAccountId=self.account_id,
                                                                     symbolId=self.symbol_id,
-                                                                    period=MM.ProtoOATrendbarPeriod.Value("M30")))
+                                                                    period=MM.ProtoOATrendbarPeriod.Value(self.period_name)))
         self.ready.set()
         log.info("cTrader listo: cuenta %s (%s) %s, saldo %.2f %s", self.trader_login, self.environment,
                  self.symbol, self.balance, self.deposit_ccy)
@@ -265,7 +268,7 @@ class CTraderTerminal(BaseTerminal):
             try:
                 res = await self.client.request(M.ProtoOAGetTrendbarsReq(
                     ctidTraderAccountId=self.account_id, fromTimestamp=int(frm_ms), toTimestamp=int(to_ms),
-                    period=MM.ProtoOATrendbarPeriod.Value("M30"), symbolId=self.symbol_id), timeout=60)
+                    period=MM.ProtoOATrendbarPeriod.Value(self.period_name), symbolId=self.symbol_id), timeout=60)
                 break
             except OpenApiError as exc:
                 if "rate limit" not in str(exc).lower() or attempt == 7:
@@ -282,7 +285,8 @@ class CTraderTerminal(BaseTerminal):
 
     async def _load_history(self):
         now_ms = int(time.time() * 1000)
-        chunk = 30 * 86400 * 1000
+        # trozos de ~3000 velas por peticion
+        chunk = int(max(1, mql.TF_SECONDS[self.base_tf] * 3000 / 86400) * 86400 * 1000)
         bars = {}
         to_ms = now_ms
         while len(bars) < self.history_bars:
@@ -299,7 +303,7 @@ class CTraderTerminal(BaseTerminal):
             last = bars[max(bars)]
             self._bid = last[4]
             self._ask = last[4]
-        log.info("historial cargado: %d velas M30", len(bars))
+        log.info("historial cargado: %d velas %s", len(bars), self.period_name)
 
     async def _reconcile(self):
         res = await self.client.request(M.ProtoOAReconcileReq(ctidTraderAccountId=self.account_id))
@@ -341,7 +345,7 @@ class CTraderTerminal(BaseTerminal):
             base = self._bars[self.base_tf]
             last_before = base.time[-1] if base.time else 0
             for b in msg.trendbar:
-                if b.period == MM.ProtoOATrendbarPeriod.Value("M30"):
+                if b.period == MM.ProtoOATrendbarPeriod.Value(self.period_name):
                     low = b.low
                     t = utc_to_server(b.utcTimestampInMinutes * 60, self.server_time_mode)
                     self.add_base_bar(t, (low + b.deltaOpen) / PRICE_SCALE, (low + b.deltaHigh) / PRICE_SCALE,

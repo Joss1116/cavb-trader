@@ -38,6 +38,12 @@ def model_version():
     return h.hexdigest()[:8] + (f"-{commit}" if commit else "")
 
 
+def history_bars_for(tf):
+    """Velas base necesarias para calentar la EMA200 de H4 (~260 velas H4) con margen."""
+    sec = mql.TF_SECONDS.get(tf, 1800)
+    return int(min(60000, max(9000, 260 * 14400 / sec * 1.6)))
+
+
 def parse_kv(detail):
     out = {}
     for part in detail.split(";"):
@@ -136,7 +142,9 @@ class Bot:
             self.symbol, os.environ["CTRADER_CLIENT_ID"], os.environ["CTRADER_CLIENT_SECRET"], tokens,
             account_id=os.environ.get("CTRADER_ACCOUNT_ID") or acc, environment=self.env,
             server_time_mode=os.environ.get("SERVER_TIME_MODE", "ny_close"), state_dir=os.environ.get("STATE_DIR", "/data"),
-            on_tokens=self.store.save_tokens)
+            on_tokens=self.store.save_tokens, base_tf=int(C.Trigger_Timeframe),
+            history_bars=history_bars_for(int(C.Trigger_Timeframe)),
+            max_bars=history_bars_for(int(C.Trigger_Timeframe)) + 3000)
         self.term.listeners.append(self.on_terminal_event)
         self.q = queue.Queue()
         self.term.tick_queue = self.q
@@ -268,7 +276,7 @@ class Bot:
                 if lock and lock != self.last_lock_alert:
                     self.tg.send(f"🔒 RiskGuardian bloqueo nuevas entradas: {lock}")
                 self.last_lock_alert = lock
-                bars = self.term.bars(mql.PERIOD_M30)
+                bars = self.term.bars(self.term.base_tf)
                 self.store.status(
                     state="PAUSADO" if paused else ("BLOQUEADO" if lock else ("OPERANDO" if C.EnableTrading else "OBSERVANDO")),
                     preset=C.preset_name, model_version=self.version, environment=self.env,

@@ -32,8 +32,10 @@ def _dsn():
 
 
 def _dashboard_password():
-    pw = os.environ.get("DASHBOARD_PASSWORD", "")
+    pw = os.environ.get("DASHBOARD_PASSWORD", "").strip().strip('"').strip("'")
     if pw:
+        print(f"[CAVB] Dashboard: usuario {os.environ.get('DASHBOARD_USER', 'admin').strip()!r}, "
+              f"clave fijada con DASHBOARD_PASSWORD ({len(pw)} caracteres)", flush=True)
         return pw
     path = os.environ.get("DASHBOARD_PASSWORD_FILE", "")
     if path and os.path.exists(path):
@@ -44,7 +46,7 @@ def _dashboard_password():
 
 
 DSN = _dsn()
-USER = os.environ.get("DASHBOARD_USER", "admin")
+USER = (os.environ.get("DASHBOARD_USER", "") or "admin").strip()
 PASSWORD = _dashboard_password()
 CLIENT_ID = os.environ.get("CTRADER_CLIENT_ID", "")
 CLIENT_SECRET = os.environ.get("CTRADER_CLIENT_SECRET", "")
@@ -126,10 +128,10 @@ def login_page(next: str = "/", err: int = 0):
 @app.post("/login")
 async def login_submit(request: Request):
     form = urllib.parse.parse_qs((await request.body()).decode())
-    user = (form.get("username") or [""])[0]
-    pw = (form.get("password") or [""])[0]
+    user = (form.get("username") or [""])[0].strip()
+    pw = (form.get("password") or [""])[0].strip()
     nxt = _safe_next((form.get("next") or ["/"])[0])
-    ok = bool(PASSWORD) and secrets.compare_digest(user.encode(), USER.encode()) and \
+    ok = bool(PASSWORD) and secrets.compare_digest(user.lower().encode(), USER.lower().encode()) and \
         secrets.compare_digest(pw.encode(), PASSWORD.encode())
     if not ok:
         time.sleep(1)
